@@ -7,6 +7,7 @@ let state = {
   departures: [],
   vehicles: [],
   alerts: [],
+  routeFilter: null,
   activeLayer: 'TRANSIT',
   mode: 'DEPARTURES',
   bikeMode: false,
@@ -84,6 +85,7 @@ function saveRegion(lat, lon, name) {
   initMap(lat, lon);
   fetchNearby();
   fetchLiveVehicles();
+  fetchAlerts();
 }
 
 function useGPS() {
@@ -242,8 +244,17 @@ async function fetchLiveVehicles() {
   }
 
   state.vehicles = nearby;
+  renderVehicleDots();
+  renderAgencyChips();
+  if (state.activeLayer === 'VEHICLES') renderDepartures();
+}
+
+function renderVehicleDots() {
   state.vehLayer.clearLayers();
-  nearby.forEach(v => {
+  const list = state.routeFilter
+    ? state.vehicles.filter(v => v.route.toUpperCase().includes(state.routeFilter.toUpperCase()))
+    : state.vehicles;
+  list.forEach(v => {
     const vIcon = L.divIcon({
       className: 'veh-dot ' + v.css,
       html: v.badge,
@@ -254,17 +265,35 @@ async function fetchLiveVehicles() {
       .bindPopup('<b>' + v.kind + ' ' + v.route + '</b><br/>' + v.dest + '<br/>' + v.sub + ' (' + v.status + ')')
       .addTo(state.vehLayer);
   });
+}
 
+async function fetchAlerts() {
+  try {
+    const data = await fetchWithProxy(CONFIG.SEPTA_ALERTS);
+    const list = Array.isArray(data) ? data : [];
+    state.alerts = list.filter(a => a && (a.current_message || a.advisory_message || a.detour_message));
+    renderAgencyChips();
+    renderDepartures();
+  } catch (_) {}
+}
+
+function toggleRouteFilter(route) {
+  state.routeFilter = (state.routeFilter === route) ? null : route;
+  renderVehicleDots();
   renderAgencyChips();
-  if (state.activeLayer === 'VEHICLES') renderDepartures();
+  renderDepartures();
 }
 
 function renderAgencyChips() {
   const tabs = [
     { id: 'TRANSIT', label: '♥ Departures (' + state.departures.length + ')' },
-    { id: 'VEHICLES', label: '● Live Vehicles (' + state.vehicles.length + ')' }
+    { id: 'VEHICLES', label: '● Live (' + state.vehicles.length + ')' },
+    { id: 'ALERTS', label: '⚠ Alerts (' + state.alerts.length + ')' }
   ];
-  document.getElementById('agencyChips').innerHTML = tabs.map(t =>
+  const filterChip = state.routeFilter
+    ? '<button class="chip active" onclick="toggleRouteFilter(\'' + state.routeFilter.replace(/'/g, "\\'") + '\')">✕ Route ' + state.routeFilter + '</button>'
+    : '';
+  document.getElementById('agencyChips').innerHTML = filterChip + tabs.map(t =>
     '<button class="chip ' + (state.activeLayer === t.id ? 'active' : '') + '" onclick="setLayer(\'' + t.id + '\')">' + t.label + '</button>'
   ).join('');
 }
@@ -275,20 +304,47 @@ function setLayer(id) {
   renderDepartures();
 }
 
+function getRouteAlert(routeShortName) {
+  if (!routeShortName || !state.alerts.length) return null;
+  const target = String(routeShortName).toUpperCase();
+  return state.alerts.find(a => {
+    const r = String(a.route_name || a.route_id || '').toUpperCase();
+    return r === target || r.includes('ROUTE ' + target) || r.includes(' ' + target + ' ');
+  });
+}
+
 function renderDepartures() {
   if (state.mode !== 'DEPARTURES') return;
   const feed = document.getElementById('feed');
+  if (state.activeLayer === 'ALERTS') {
+    if (!state.alerts.length) {
+      feed.innerHTML = '<div class="empty">No active SEPTA service alerts or detours reported.</div>';
+      return;
+    }
+    feed.innerHTML = state.alerts.slice(0, 30).map(a => {
+      const title = a.route_name || a.route_id || 'SEPTA Alert';
+      const rawMsg = a.detour_message || a.current_message || a.advisory_message || '';
+      const cleanMsg = rawMsg.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+      return '<div class="card itin-card"><div class="route-top"><span class="badge" style="border-color:var(--warn)">⚠ ' + title + '</span></div><div class="sub" style="white-space:normal;line-height:1.4;">' + cleanMsg + '</div></div>';
+    }).join('');
+    return;
+  }
   if (state.activeLayer === 'VEHICLES') {
     if (!state.vehicles.length) {
       feed.innerHTML = '<div class="empty">No live buses, trolleys, or trains in this view.<br/>Pan the map and tap ♥ Scan This Area.</div>';
       return;
     }
-    feed.innerHTML = state.vehicles.map(v =>
-      '<div class="card" onclick="state.map.setView([' + v.lat + ',' + v.lon + '],17)"><div class="card-left"><div class="route-top"><span class="badge">' + v.kind + ' ' + v.route + '</span><span class="headsign">' + v.dest + '</span></div><div class="sub">' + v.sub + '</div></div><div class="eta-box"><div class="eta-min">LIVE</div><div class="eta-sub">' + v.status + '</div></div></div>'
+    const vList = state.routeFilter
+      ? state.vehicles.filter(v => v.route.toUpperCase().includes(state.routeFilter.toUpperCase()))
+      : state.vehicles;
+    feed.innerHTML = vList.map(v =>
+      '<div class="card" onclick="state.map.setView([' + v.lat + ',' + v.lon + '],17);toggleRouteFilter(\'' + v.route.replace(/'/g, "\\'") + '\')"><div class="card-left"><div class="route-top"><span class="badge">' + v.kind + ' ' + v.route + '</span><span class="headsign">' + v.dest + '</span></div><div class="sub">' + v.sub + '</div></div><div class="eta-box"><div class="eta-min">LIVE</div><div class="eta-sub">' + v.status + '</div></div></div>'
     ).join('');
     return;
   }
-  const list = state.departures;
+  const list = state.routeFilter
+    ? state.departures.filter(d => String(d.routeShortName || d.mode).toUpperCase() === state.routeFilter.toUpperCase())
+    : state.departures;
   if (!list.length) {
     feed.innerHTML = '<div class="empty">No live departures found nearby.<br/>Try panning the map and tapping ♥ Scan This Area.</div>';
     return;
@@ -300,7 +356,10 @@ function renderDepartures() {
     const mins = Math.max(0, Math.round((depTime - now) / 60000));
     const delayMin = Math.round((depTime - schedTime) / 60000);
     const statusText = d.realTime ? (delayMin > 0 ? '+' + delayMin + 'm late' : 'On time') : 'Scheduled';
-    return '<div class="card"><div class="card-left"><div class="route-top"><span class="badge">' + (d.routeShortName || d.mode) + '</span><span class="headsign">' + (d.headsign || d.agencyName) + '</span></div><div class="sub">' + d.stopName + ' • ' + (d.agencyName || '') + '</div></div><div class="eta-box"><div class="eta-min">' + (mins === 0 ? 'Now' : mins + 'm') + '</div><div class="eta-sub ' + (delayMin > 0 ? 'late' : '') + '">' + statusText + '</div></div></div>';
+    const hasAlert = getRouteAlert(d.routeShortName);
+    const alertBadge = hasAlert ? '<span class="badge" style="background:var(--warn);border-color:var(--warn);color:#0F0507;">⚠ Alert</span>' : '';
+    const rName = String(d.routeShortName || d.mode).replace(/'/g, "\\'");
+    return '<div class="card" onclick="toggleRouteFilter(\'' + rName + '\')"><div class="card-left"><div class="route-top"><span class="badge">' + (d.routeShortName || d.mode) + '</span>' + alertBadge + '<span class="headsign">' + (d.headsign || d.agencyName) + '</span></div><div class="sub">' + d.stopName + ' • ' + (d.agencyName || '') + '</div></div><div class="eta-box"><div class="eta-min">' + (mins === 0 ? 'Now' : mins + 'm') + '</div><div class="eta-sub ' + (delayMin > 0 ? 'late' : '') + '">' + statusText + '</div></div></div>';
   }).join('');
 }
 
@@ -368,6 +427,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
     fetchNearby();
     fetchLiveVehicles();
+    fetchAlerts();
   }
 });
 
@@ -385,6 +445,7 @@ document.addEventListener('visibilitychange', () => {
     }
     fetchNearby();
     fetchLiveVehicles();
+    fetchAlerts();
   } else {
     openLocModal();
   }
