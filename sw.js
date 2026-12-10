@@ -1,4 +1,4 @@
-const CACHE_NAME = 'transitwatch-v3';
+const CACHE_NAME = 'transitwatch-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -29,8 +29,10 @@ self.addEventListener('fetch', (event) => {
   if (
     url.includes('transitous.org') ||
     url.includes('septa.org') ||
+    url.includes('amtraker.com') ||
     url.includes('allorigins.win') ||
     url.includes('codetabs.com') ||
+    url.includes('openstreetmap.fr') ||
     url.includes('openstreetmap.org')
   ) {
     return;
