@@ -6,7 +6,7 @@ const CONFIG = {
   SEPTA_BUSES: 'https://www3.septa.org/api/TransitViewAll/index.php',
   SEPTA_TRAINS: 'https://www3.septa.org/api/TrainView/index.php',
   SEPTA_ALERTS: 'https://www3.septa.org/api/Alerts/get_alert_data.php',
-  AMTRAK_TRAINS: 'https://amtraker.com/v3/trains',
+  AMTRAK_TRAINS: 'https://api.amtraker.com/v3/trains',
   PROXIES: [
     'https://api.allorigins.win/raw?url=',
     'https://codetabs.com/v1/proxy?quest='
