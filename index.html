@@ -269,7 +269,7 @@
 state.map.setView([lat, lon], 15);
 }
 if (state.userMarker) state.userMarker.remove();
-const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize:, iconAnchor: [12, 22] });
+const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize: [24, 24], iconAnchor: [12, 22] });
 state.userMarker = L.marker([lat, lon], { icon }).addTo(state.map);
 }
 function openLocModal() {
@@ -286,171 +286,202 @@ initMap(lat, lon);
 fetchNearby();
 }
 function useGPS() {
-document.getElementById('updatedTxt').textContent = 'Locating...';
-navigator.geolocation.getCurrentPosition(
-async (pos) => {
-const { latitude: lat, longitude: lon } = pos.coords;
-let label = ${lat.toFixed(3)}, ${lon.toFixed(3)};
-try {
-const res = await fetch(${API}/reverse-geocode?place=${lat},${lon});
-const data = await res.json();
-if (data && data[0] && data[0].name) label = data[0].name;
-} catch (_) {}
-saveRegion(lat, lon, label);
-},
-() => alert('Location permission denied. Type a city or station name instead.'),
-{ enableHighAccuracy: true, timeout: 8000 }
-);
+  document.getElementById('updatedTxt').textContent = 'Locating...';
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const { latitude: lat, longitude: lon } = pos.coords;
+      let label = lat.toFixed(3) + ', ' + lon.toFixed(3);
+      try {
+        const res = await fetch(API + '/reverse-geocode?place=' + lat + ',' + lon);
+        const data = await res.json();
+        if (data && data[0] && data[0].name) label = data[0].name;
+      } catch (_) {}
+      saveRegion(lat, lon, label);
+    },
+    () => alert('Location permission denied. Type a city or station name instead.'),
+    { enableHighAccuracy: true, timeout: 8000 }
+  );
 }
+
 async function searchRegion() {
-const q = document.getElementById('cityInput').value.trim();
-if (!q) return;
-const res = await fetch(${API}/geocode?text=${encodeURIComponent(q)});
-const data = await res.json();
-if (data && data.length) {
-saveRegion(data[0].lat, data[0].lon, data[0].name);
-} else {
-alert('Location not found. Try a larger city or station name.');
+  const q = document.getElementById('cityInput').value.trim();
+  if (!q) return;
+  const res = await fetch(API + '/geocode?text=' + encodeURIComponent(q));
+  const data = await res.json();
+  if (data && data.length) {
+    saveRegion(data[0].lat, data[0].lon, data[0].name);
+  } else {
+    alert('Location not found. Try a larger city or station name.');
+  }
 }
-}
+
 async function fetchNearby() {
-if (!state.region || state.mode !== 'DEPARTURES') return;
-document.getElementById('updatedTxt').textContent = 'Updating...';
-const { lat, lon } = state.region;
-const delta = 0.006;
-const stopsUrl = ${API}/map/stops?min=${lat - delta},${lon - delta}&max=${lat + delta},${lon + delta};
-try {
-const stopsRes = await fetch(stopsUrl);
-const stops = await stopsRes.json();
-state.stopLayer.clearLayers();
-const topStops = (stops || []).slice(0, 6);
-topStops.forEach(s => {
-L.circleMarker([s.lat, s.lon], {
-radius: 6, color: '#FFF5F7', weight: 1.5, fillColor: '#E11D48', fillOpacity: 0.95
-}).bindPopup(<b>${s.name}</b>).addTo(state.stopLayer);
-});
-const stopPromises = topStops.map(s =>
-fetch(${API}/stoptimes?stopId=${encodeURIComponent(s.id)}&n=4)
-.then(r => r.json())
-.then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
-.catch(() => [])
-);
-const results = (await Promise.all(stopPromises)).flat();
-results.sort((a, b) => new Date(a.place.departure) - new Date(b.place.departure));
-state.departures = results;
-localStorage.setItem(CACHE_KEY, JSON.stringify(results));
-renderAgencyChips();
-renderDepartures();
-const now = new Date();
-document.getElementById('updatedTxt').textContent = ♥ ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })};
-} catch (e) {
-document.getElementById('updatedTxt').textContent = 'Offline / Retry';
-}
+  if (!state.region || state.mode !== 'DEPARTURES') return;
+  document.getElementById('updatedTxt').textContent = 'Updating...';
+  const { lat, lon } = state.region;
+  const delta = 0.006;
+  const stopsUrl = API + '/map/stops?min=' + (lat - delta) + ',' + (lon - delta) + '&max=' + (lat + delta) + ',' + (lon + delta);
+  try {
+    const stopsRes = await fetch(stopsUrl);
+    const stops = await stopsRes.json();
+    state.stopLayer.clearLayers();
+    const topStops = (stops || []).slice(0, 6);
+    topStops.forEach(s => {
+      L.circleMarker([s.lat, s.lon], {
+        radius: 6, color: '#FFF5F7', weight: 1.5, fillColor: '#E11D48', fillOpacity: 0.95
+      }).bindPopup('<b>' + s.name + '</b>').addTo(state.stopLayer);
+    });
+
+    const stopPromises = topStops.map(s =>
+      fetch(API + '/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=4')
+        .then(r => r.json())
+        .then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
+        .catch(() => [])
+    );
+    const results = (await Promise.all(stopPromises)).flat();
+    results.sort((a, b) => new Date(a.place.departure) - new Date(b.place.departure));
+    state.departures = results;
+    localStorage.setItem(CACHE_KEY, JSON.stringify(results));
+    renderAgencyChips();
+    renderDepartures();
+    const now = new Date();
+    document.getElementById('updatedTxt').textContent = '♥ ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    document.getElementById('updatedTxt').textContent = 'Offline / Retry';
+  }
 }
 function renderAgencyChips() {
-const agencies = ['ALL', ...new Set(state.departures.map(d => d.agencyName).filter(Boolean))];
-const el = document.getElementById('agencyChips');
-el.innerHTML = agencies.map(a =>
-<button class="chip ${state.agencyFilter === a ? 'active' : ''}" onclick="setAgency('${a}')">${a === 'ALL' ? '♥ All' : a}</button>
-).join('');
+  const agencies = ['ALL', ...new Set(state.departures.map(d => d.agencyName).filter(Boolean))];
+  const el = document.getElementById('agencyChips');
+  el.innerHTML = agencies.map(a =>
+    '<button class="chip ' + (state.agencyFilter === a ? 'active' : '') + '" onclick="setAgency(\'' + a.replace(/'/g, "\\'") + '\')">' + (a === 'ALL' ? '♥ All' : a) + '</button>'
+  ).join('');
 }
+
 function setAgency(a) {
-state.agencyFilter = a;
-renderAgencyChips();
-renderDepartures();
+  state.agencyFilter = a;
+  renderAgencyChips();
+  renderDepartures();
 }
+
 function renderDepartures() {
-if (state.mode !== 'DEPARTURES') return;
-const feed = document.getElementById('feed');
-const list = state.departures.filter(d => state.agencyFilter === 'ALL' || d.agencyName === state.agencyFilter);
-if (!list.length) {
-feed.innerHTML = <div class="empty">No live departures found nearby.<br/>Try moving or switching your region above.</div>;
-return;
-}
-const now = Date.now();
-feed.innerHTML = list.slice(0, 25).map(d => {
-const depTime = new Date(d.place.departure).getTime();
-const schedTime = new Date(d.place.scheduledDeparture || d.place.departure).getTime();
-const mins = Math.max(0, Math.round((depTime - now) / 60000));
-const delayMin = Math.round((depTime - schedTime) / 60000);
-const statusText = d.realTime ? (delayMin > 0 ? +${delayMin}m late : 'On time') : 'Scheduled';
-return  <div class="card"> <div class="card-left"> <div class="route-top"> <span class="badge">${d.routeShortName || d.mode}</span> <span class="headsign">${d.headsign || d.agencyName}</span> </div> <div class="sub">${d.stopName} • ${d.agencyName || ''}</div> </div> <div class="eta-box"> <div class="eta-min">${mins === 0 ? 'Now' : mins + 'm'}</div> <div class="eta-sub ${delayMin > 0 ? 'late' : ''}">${statusText}</div> </div> </div>;
-}).join('');
+  if (state.mode !== 'DEPARTURES') return;
+  const feed = document.getElementById('feed');
+  const list = state.departures.filter(d => state.agencyFilter === 'ALL' || d.agencyName === state.agencyFilter);
+  if (!list.length) {
+    feed.innerHTML = '<div class="empty">No live departures found nearby.<br/>Try moving or switching your region above.</div>';
+    return;
+  }
+  const now = Date.now();
+  feed.innerHTML = list.slice(0, 25).map(d => {
+    const depTime = new Date(d.place.departure).getTime();
+    const schedTime = new Date(d.place.scheduledDeparture || d.place.departure).getTime();
+    const mins = Math.max(0, Math.round((depTime - now) / 60000));
+    const delayMin = Math.round((depTime - schedTime) / 60000);
+    const statusText = d.realTime ? (delayMin > 0 ? '+' + delayMin + 'm late' : 'On time') : 'Scheduled';
+    return '<div class="card">' +
+      '<div class="card-left">' +
+        '<div class="route-top">' +
+          '<span class="badge">' + (d.routeShortName || d.mode) + '</span>' +
+          '<span class="headsign">' + (d.headsign || d.agencyName) + '</span>' +
+        '</div>' +
+        '<div class="sub">' + d.stopName + ' • ' + (d.agencyName || '') + '</div>' +
+      '</div>' +
+      '<div class="eta-box">' +
+        '<div class="eta-min">' + (mins === 0 ? 'Now' : mins + 'm') + '</div>' +
+        '<div class="eta-sub ' + (delayMin > 0 ? 'late' : '') + '">' + statusText + '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
 }
 async function planTrip() {
-const destText = document.getElementById('destInput').value.trim();
-if (!destText || !state.region) return;
-state.mode = 'ROUTE';
-document.getElementById('clearRouteBtn').style.display = 'block';
-document.getElementById('agencyChips').innerHTML = <span class="chip active">♥ Best Routes</span>;
-const feed = document.getElementById('feed');
-feed.innerHTML = <div class="empty">Calculating live transit routes...</div>;
-try {
-const geoRes = await fetch(${API}/geocode?text=${encodeURIComponent(destText)}&place=${state.region.lat},${state.region.lon});
-const geo = await geoRes.json();
-if (!geo || !geo.length) {
-feed.innerHTML = <div class="empty">Destination not found. Try adding city or station name.</div>;
-return;
+  const destText = document.getElementById('destInput').value.trim();
+  if (!destText || !state.region) return;
+  state.mode = 'ROUTE';
+  document.getElementById('clearRouteBtn').style.display = 'block';
+  document.getElementById('agencyChips').innerHTML = '<span class="chip active">♥ Best Routes</span>';
+  const feed = document.getElementById('feed');
+  feed.innerHTML = '<div class="empty">Calculating live transit routes...</div>';
+
+  try {
+    const geoRes = await fetch(API + '/geocode?text=' + encodeURIComponent(destText) + '&place=' + state.region.lat + ',' + state.region.lon);
+    const geo = await geoRes.json();
+    if (!geo || !geo.length) {
+      feed.innerHTML = '<div class="empty">Destination not found. Try adding city or station name.</div>';
+      return;
+    }
+    const to = geo[0];
+    const planUrl = API + '/plan?fromPlace=' + state.region.lat + ',' + state.region.lon + '&toPlace=' + to.lat + ',' + to.lon;
+    const planRes = await fetch(planUrl);
+    const plan = await planRes.json();
+    const itins = plan.itineraries || [];
+    if (!itins.length) {
+      feed.innerHTML = '<div class="empty">No transit routes found to ' + to.name + '.</div>';
+      return;
+    }
+    feed.innerHTML = itins.slice(0, 6).map(it => {
+      const mins = Math.round(it.duration / 60);
+      const start = new Date(it.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const end = new Date(it.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const legsHtml = it.legs.map(l =>
+        l.mode === 'WALK'
+          ? '<span class="leg-pill">Walk ' + Math.max(1, Math.round(l.duration / 60)) + 'm</span>'
+          : '<span class="badge">' + (l.routeShortName || l.mode) + '</span>'
+      ).join('→');
+      return '<div class="card itin-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+          '<span style="font-weight:800;font-size:16px;color:var(--crimson);">' + mins + ' min</span>' +
+          '<span class="sub">' + start + ' – ' + end + '</span>' +
+        '</div>' +
+        '<div class="legs">' + legsHtml + '</div>' +
+      '</div>';
+    }).join('');
+  } catch (e) {
+    feed.innerHTML = '<div class="empty">Error fetching route. Check connection and try again.</div>';
+  }
 }
-const to = geo[0];
-const planUrl = ${API}/plan?fromPlace=${state.region.lat},${state.region.lon}&toPlace=${to.lat},${to.lon};
-const planRes = await fetch(planUrl);
-const plan = await planRes.json();
-const itins = plan.itineraries || [];
-if (!itins.length) {
-feed.innerHTML = <div class="empty">No transit routes found to ${to.name}.</div>;
-return;
-}
-feed.innerHTML = itins.slice(0, 6).map(it => {
-const mins = Math.round(it.duration / 60);
-const start = new Date(it.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const end = new Date(it.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const legsHtml = it.legs.map(l =>
-l.mode === 'WALK'
-? <span class="leg-pill">Walk ${Math.max(1, Math.round(l.duration / 60))}m</span>
-: <span class="badge">${l.routeShortName || l.mode}</span>
-).join('→');
-return  <div class="card itin-card"> <div style="display:flex;justify-content:space-between;align-items:center;"> <span style="font-weight:800;font-size:16px;color:var(--crimson);">${mins} min</span> <span class="sub">${start} – ${end}</span> </div> <div class="legs">${legsHtml}</div> </div>;
-}).join('');
-} catch (e) {
-feed.innerHTML = <div class="empty">Error fetching route. Check connection and try again.</div>;
-}
-}
+
 function clearTrip() {
-state.mode = 'DEPARTURES';
-document.getElementById('destInput').value = '';
-document.getElementById('clearRouteBtn').style.display = 'none';
-renderAgencyChips();
-renderDepartures();
-fetchNearby();
+  state.mode = 'DEPARTURES';
+  document.getElementById('destInput').value = '';
+  document.getElementById('clearRouteBtn').style.display = 'none';
+  renderAgencyChips();
+  renderDepartures();
+  fetchNearby();
 }
+
 if ('serviceWorker' in navigator) {
-navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
+
 document.addEventListener('visibilitychange', () => {
-if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
-fetchNearby();
-}
+  if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
+    fetchNearby();
+  }
 });
+
 (function boot() {
-const saved = localStorage.getItem(STORE_KEY);
-const cachedDeps = localStorage.getItem(CACHE_KEY);
-if (saved) {
-state.region = JSON.parse(saved);
-document.getElementById('locLabel').textContent = state.region.name;
-initMap(state.region.lat, state.region.lon);
-if (cachedDeps) {
-state.departures = JSON.parse(cachedDeps);
-renderAgencyChips();
-renderDepartures();
-}
-fetchNearby();
-} else {
-openLocModal();
-}
-setInterval(() => {
-if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
-fetchNearby();
-}
-}, 45000);
+  const saved = localStorage.getItem(STORE_KEY);
+  const cachedDeps = localStorage.getItem(CACHE_KEY);
+  if (saved) {
+    state.region = JSON.parse(saved);
+    document.getElementById('locLabel').textContent = state.region.name;
+    initMap(state.region.lat, state.region.lon);
+    if (cachedDeps) {
+      state.departures = JSON.parse(cachedDeps);
+      renderAgencyChips();
+      renderDepartures();
+    }
+    fetchNearby();
+  } else {
+    openLocModal();
+  }
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
+      fetchNearby();
+    }
+  }, 45000);
 })();
+  </script>
+</body>
+</html>
