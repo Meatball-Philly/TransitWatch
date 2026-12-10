@@ -147,7 +147,7 @@ async function fetchNearby() {
     });
 
     const stopPromises = topStops.map(s =>
-      fetch(CONFIG.TRANSITOUS + '/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=10')
+      fetch(CONFIG.TRANSITOUS + '/stoptimes?stopId=' + encodeURIComponent(s.stopId || s.id) + '&n=10')
         .then(r => r.json())
         .then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
         .catch(() => [])
@@ -258,8 +258,8 @@ function renderVehicleDots() {
     const vIcon = L.divIcon({
       className: 'veh-dot ' + v.css,
       html: v.badge,
-      iconSize: [28, 28],
-      iconAnchor: [14, 14]
+      iconSize: [26, 26],
+      iconAnchor: [13, 13]
     });
     L.marker([v.lat, v.lon], { icon: vIcon })
       .bindPopup('<b>' + v.kind + ' ' + v.route + '</b><br/>' + v.dest + '<br/>' + v.sub + ' (' + v.status + ')')
