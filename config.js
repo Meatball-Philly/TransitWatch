@@ -7,7 +7,5 @@ const CONFIG = {
     'https://api.allorigins.win/raw?url=',
     'https://codetabs.com/v1/proxy?quest='
   ],
-  OVERPASS: 'https://overpass-api.de/api/interpreter?data=',
-  PENNDOT_CAMS: 'https://gis.penndot.gov/arcgis/rest/services/paprojects/paprojects/MapServer/14/query?where=1%3D1&geometry=',
   MAP_TILES: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 };
