@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0F0507" />
+  <title>TransitWatch</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0F0507;
+      --surface: #1A080C;
+      --card: #260C12;
+      --border: #4C0519;
+      --crimson: #E11D48;
+      --ruby: #9F1239;
+      --text: #FFF5F7;
+      --muted: #D1A3AE;
+      --ok: #10B981;
+      --warn: #F59E0B;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      padding: calc(env(safe-area-inset-top, 10px) + 8px) 14px 8px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      z-index: 1000;
+    }
+    .brand { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 16px; letter-spacing: -0.3px; }
+    .heart-icon { width: 18px; height: 18px; fill: var(--crimson); flex-shrink: 0; }
+    .loc-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      max-width: 195px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .loc-btn:active { border-color: var(--crimson); }
+    #map-wrap { position: relative; height: 40%; min-height: 210px; width: 100%; border-bottom: 1px solid var(--border); }
+    #map { height: 100%; width: 100%; background: #0B0305; }
+    .leaflet-control-attribution { display: none; }
+    .route-float {
+      position: absolute;
+      top: 10px; left: 10px; right: 10px;
+      z-index: 800;
+      background: rgba(26, 8, 12, 0.94);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.65);
+    }
+    .route-row { display: flex; gap: 6px; align-items: center; }
+    .route-input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+    }
+    .route-input:focus { border-color: var(--crimson); }
+    .btn-crimson {
+      background: var(--crimson);
+      color: #FFF;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn-ghost {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sheet {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .toolbar {
+      padding: 10px 14px 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .chip.active { background: var(--crimson); border-color: var(--crimson); color: #FFF; }
+    .status-txt { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    #feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 14px calc(env(safe-area-inset-bottom, 12px) + 16px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .card-left { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .route-top { display: flex; align-items: center; gap: 7px; }
+    .badge {
+      background: var(--ruby);
+      border: 1px solid var(--crimson);
+      color: #FFF;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .headsign { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .eta-box { text-align: right; flex-shrink: 0; }
+    .eta-min { font-size: 20px; font-weight: 800; color: var(--crimson); line-height: 1.1; }
+    .eta-sub { font-size: 11px; font-weight: 600; color: var(--ok); }
+    .eta-sub.late { color: var(--warn); }
+    .itin-card { flex-direction: column; align-items: stretch; gap: 8px; }
+    .legs { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .leg-pill { background: var(--surface); border: 1px solid var(--border); padding: 3px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+    .modal {
+      position: fixed; inset: 0; background: rgba(15,5,7,0.92); z-index: 2000;
+      display: none; flex-direction: column; justify-content: center; padding: 20px;
+    }
+    .modal.open { display: flex; }
+    .modal-box {
+      background: var(--surface); border: 1px solid var(--crimson); border-radius: 18px;
+      padding: 18px; display: flex; flex-direction: column; gap: 12px; max-width: 420px; width: 100%; margin: 0 auto;
+    }
+    .empty { text-align: center; color: var(--muted); padding: 28px 12px; font-size: 14px; }
+    .heart-pin {
+      width: 24px; height: 24px;
+      filter: drop-shadow(0 0 6px rgba(225,29,72,0.9));
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg class="heart-icon" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+      <span>TransitWatch</span>
+    </div>
+    <button id="locBtn" class="loc-btn" onclick="openLocModal()">
+      <span>♥</span><span id="locLabel">Set Location</span>
+    </button>
+  </header>
+
+  <div id="map-wrap">
+    <div id="map"></div>
+    <div class="route-float">
+      <div class="route-row">
+        <input id="destInput" class="route-input" type="text" placeholder="Where to? (address, station, stop)" />
+        <button class="btn-crimson" onclick="planTrip()">Go</button>
+        <button id="clearRouteBtn" class="btn-ghost" style="display:none" onclick="clearTrip()">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <section class="sheet">
+    <div class="toolbar">
+      <div id="agencyChips" class="chips"></div>
+      <span id="updatedTxt" class="status-txt">Ready</span>
+    </div>
+    <div id="feed"></div>
+  </section>
+
+  <div id="locModal" class="modal">
+    <div class="modal-box">
+      <div class="brand">
+        <svg class="heart-icon" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+        <span>Choose Transit Region</span>
+      </div>
+      <p style="font-size:13px;color:var(--muted);">Saved on your phone for instant startup. Update anytime you travel.</p>
+      <button class="btn-crimson" style="padding:12px;" onclick="useGPS()">Use Current GPS Location</button>
+      <div class="route-row">
+        <input id="cityInput" class="route-input" type="text" placeholder="Or type city / station (e.g. Philadelphia)" />
+        <button class="btn-ghost" style="padding:10px 12px;" onclick="searchRegion()">Set</button>
+      </div>
+      <button id="closeModalBtn" class="btn-ghost" style="display:none" onclick="closeLocModal()">Cancel</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const API = 'https://api.transitous.org/api/v1';
+    const STORE_KEY = 'tw_region_v1';
+    const CACHE_KEY = 'tw_departures_v1';
+
+    let state = {
+      region: null,
+      departures: [],
+      agencyFilter: 'ALL',
+      mode: 'DEPARTURES',
+      map: null,
+      userMarker: null,
+      stopLayer: null
+    };
+
+    const heartPinSvg = `<svg class="heart-pin" viewBox="0 0 24 24"><path fill="#E11D48" stroke="#FFF5F7" stroke-width="1.5" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+
+    function initMap(lat, lon) {
+      if (!state.map) {
+        state.map = L.map('map', { zoomControl: false }).setView([lat, lon], 15);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(state.map);
+        state.stopLayer = L.layerGroup().addTo(state.map);
+      } else {
+state.map.setView([lat, lon], 15);
+}
+if (state.userMarker) state.userMarker.remove();
+const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize:, iconAnchor: [12, 22] });
+state.userMarker = L.marker([lat, lon], { icon }).addTo(state.map);
+}
+function openLocModal() {
+document.getElementById('closeModalBtn').style.display = state.region ? 'block' : 'none';
+document.getElementById('locModal').classList.add('open');
+}
+function closeLocModal() { document.getElementById('locModal').classList.remove('open'); }
+function saveRegion(lat, lon, name) {
+state.region = { lat, lon, name };
+localStorage.setItem(STORE_KEY, JSON.stringify(state.region));
+document.getElementById('locLabel').textContent = name;
+closeLocModal();
+initMap(lat, lon);
+fetchNearby();
+}
+function useGPS() {
+document.getElementById('updatedTxt').textContent = 'Locating...';
+navigator.geolocation.getCurrentPosition(
+async (pos) => {
+const { latitude: lat, longitude: lon } = pos.coords;
+let label = ${lat.toFixed(3)}, ${lon.toFixed(3)};
+try {
+const res = await fetch(${API}/reverse-geocode?place=${lat},${lon});
+const data = await res.json();
+if (data && data[0] && data[0].name) label = data[0].name;
+} catch (_) {}
+saveRegion(lat, lon, label);
+},
+() => alert('Location permission denied. Type a city or station name instead.'),
+{ enableHighAccuracy: true, timeout: 8000 }
+);
+}
+async function searchRegion() {
+const q = document.getElementById('cityInput').value.trim();
+if (!q) return;
+const res = await fetch(${API}/geocode?text=${encodeURIComponent(q)});
+const data = await res.json();
+if (data && data.length) {
+saveRegion(data[0].lat, data[0].lon, data[0].name);
+} else {
+alert('Location not found. Try a larger city or station name.');
+}
+}
+async function fetchNearby() {
+if (!state.region || state.mode !== 'DEPARTURES') return;
+document.getElementById('updatedTxt').textContent = 'Updating...';
+const { lat, lon } = state.region;
+const delta = 0.006;
+const stopsUrl = ${API}/map/stops?min=${lat - delta},${lon - delta}&max=${lat + delta},${lon + delta};
+try {
+const stopsRes = await fetch(stopsUrl);
+const stops = await stopsRes.json();
+state.stopLayer.clearLayers();
+const topStops = (stops || []).slice(0, 6);
+topStops.forEach(s => {
+L.circleMarker([s.lat, s.lon], {
+radius: 6, color: '#FFF5F7', weight: 1.5, fillColor: '#E11D48', fillOpacity: 0.95
+}).bindPopup(<b>${s.name}</b>).addTo(state.stopLayer);
+});
+const stopPromises = topStops.map(s =>
+fetch(${API}/stoptimes?stopId=${encodeURIComponent(s.id)}&n=4)
+.then(r => r.json())
+.then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
+.catch(() => [])
+);
+const results = (await Promise.all(stopPromises)).flat();
+results.sort((a, b) => new Date(a.place.departure) - new Date(b.place.departure));
+state.departures = results;
+localStorage.setItem(CACHE_KEY, JSON.stringify(results));
+renderAgencyChips();
+renderDepartures();
+const now = new Date();
+document.getElementById('updatedTxt').textContent = ♥ ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })};
+} catch (e) {
+document.getElementById('updatedTxt').textContent = 'Offline / Retry';
+}
+}
+function renderAgencyChips() {
+const agencies = ['ALL', ...new Set(state.departures.map(d => d.agencyName).filter(Boolean))];
+const el = document.getElementById('agencyChips');
+el.innerHTML = agencies.map(a =>
+<button class="chip ${state.agencyFilter === a ? 'active' : ''}" onclick="setAgency('${a}')">${a === 'ALL' ? '♥ All' : a}</button>
+).join('');
+}
+function setAgency(a) {
+state.agencyFilter = a;
+renderAgencyChips();
+renderDepartures();
+}
+function renderDepartures() {
+if (state.mode !== 'DEPARTURES') return;
+const feed = document.getElementById('feed');
+const list = state.departures.filter(d => state.agencyFilter === 'ALL' || d.agencyName === state.agencyFilter);
+if (!list.length) {
+feed.innerHTML = <div class="empty">No live departures found nearby.<br/>Try moving or switching your region above.</div>;
+return;
+}
+const now = Date.now();
+feed.innerHTML = list.slice(0, 25).map(d => {
+const depTime = new Date(d.place.departure).getTime();
+const schedTime = new Date(d.place.scheduledDeparture || d.place.departure).getTime();
+const mins = Math.max(0, Math.round((depTime - now) / 60000));
+const delayMin = Math.round((depTime - schedTime) / 60000);
+const statusText = d.realTime ? (delayMin > 0 ? +${delayMin}m late : 'On time') : 'Scheduled';
+return  <div class="card"> <div class="card-left"> <div class="route-top"> <span class="badge">${d.routeShortName || d.mode}</span> <span class="headsign">${d.headsign || d.agencyName}</span> </div> <div class="sub">${d.stopName} • ${d.agencyName || ''}</div> </div> <div class="eta-box"> <div class="eta-min">${mins === 0 ? 'Now' : mins + 'm'}</div> <div class="eta-sub ${delayMin > 0 ? 'late' : ''}">${statusText}</div> </div> </div>;
+}).join('');
+}
+async function planTrip() {
+const destText = document.getElementById('destInput').value.trim();
+if (!destText || !state.region) return;
+state.mode = 'ROUTE';
+document.getElementById('clearRouteBtn').style.display = 'block';
+document.getElementById('agencyChips').innerHTML = <span class="chip active">♥ Best Routes</span>;
+const feed = document.getElementById('feed');
+feed.innerHTML = <div class="empty">Calculating live transit routes...</div>;
+try {
+const geoRes = await fetch(${API}/geocode?text=${encodeURIComponent(destText)}&place=${state.region.lat},${state.region.lon});
+const geo = await geoRes.json();
+if (!geo || !geo.length) {
+feed.innerHTML = <div class="empty">Destination not found. Try adding city or station name.</div>;
+return;
+}
+const to = geo[0];
+const planUrl = ${API}/plan?fromPlace=${state.region.lat},${state.region.lon}&toPlace=${to.lat},${to.lon};
+const planRes = await fetch(planUrl);
+const plan = await planRes.json();
+const itins = plan.itineraries || [];
+if (!itins.length) {
+feed.innerHTML = <div class="empty">No transit routes found to ${to.name}.</div>;
+return;
+}
+feed.innerHTML = itins.slice(0, 6).map(it => {
+const mins = Math.round(it.duration / 60);
+const start = new Date(it.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const end = new Date(it.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const legsHtml = it.legs.map(l =>
+l.mode === 'WALK'
+? <span class="leg-pill">Walk ${Math.max(1, Math.round(l.duration / 60))}m</span>
+: <span class="badge">${l.routeShortName || l.mode}</span>
+).join('→');
+return  <div class="card itin-card"> <div style="display:flex;justify-content:space-between;align-items:center;"> <span style="font-weight:800;font-size:16px;color:var(--crimson);">${mins} min</span> <span class="sub">${start} – ${end}</span> </div> <div class="legs">${legsHtml}</div> </div>;
+}).join('');
+} catch (e) {
+feed.innerHTML = <div class="empty">Error fetching route. Check connection and try again.</div>;
+}
+}
+function clearTrip() {
+state.mode = 'DEPARTURES';
+document.getElementById('destInput').value = '';
+document.getElementById('clearRouteBtn').style.display = 'none';
+renderAgencyChips();
+renderDepartures();
+fetchNearby();
+}
+if ('serviceWorker' in navigator) {
+navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
+fetchNearby();
+}
+});
+(function boot() {
+const saved = localStorage.getItem(STORE_KEY);
+const cachedDeps = localStorage.getItem(CACHE_KEY);
+if (saved) {
+state.region = JSON.parse(saved);
+document.getElementById('locLabel').textContent = state.region.name;
+initMap(state.region.lat, state.region.lon);
+if (cachedDeps) {
+state.departures = JSON.parse(cachedDeps);
+renderAgencyChips();
+renderDepartures();
+}
+fetchNearby();
+} else {
+openLocModal();
+}
+setInterval(() => {
+if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
+fetchNearby();
+}
+}, 45000);
+})();
