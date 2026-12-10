@@ -402,7 +402,7 @@ async function fetchNearby() {
     });
 
     const stopPromises = topStops.map(s =>
-      fetch('https://api.transitous.org/api/v6/stoptimes?stopId=' + encodeURIComponent(s.id))
+      fetch('https://api.transitous.org/api/v6/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=10')
         .then(r => r.json())
         .then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
         .catch(() => [])
@@ -424,7 +424,7 @@ async function fetchLiveBuses() {
   const center = state.viewCenter || state.region;
   if (!center) return;
   try {
-    const septaUrl = 'https://www3.septa.org/api/TransitViewAll/index.php?t=' + Date.now();
+    const septaUrl = 'https://www3.septa.org/api/TransitViewAll/index.php';
     const res = await fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(septaUrl));
     const data = await res.json();
     const routes = data && data.routes && data.routes[0] ? data.routes[0] : {};
@@ -487,7 +487,7 @@ async function fetchSurveillance() {
         const camName = a.location_desc || a.LOCATION_DESC || a.camera_name || a.CAMERA_NAME || a.location || a.LOCATION || 'Highway Cam';
         const cam = { lat: g.y, lon: g.x, operator: 'PennDOT Live (5s refresh)', zone: camName, mount: a.COUNTY || a.county || 'Live Feed', img: imgUrl };
         state.cctvs.push(cam);
-        const pop = '<b>🎥 ' + cam.zone + '</b><br/>' + cam.operator + (imgUrl ? '<br/><img class="cam-img" src="' + imgUrl + '" />' : '<br/><a href="https://511pa.com" target="_blank" style="color:#E11D48">Open 511PA Stream ↗</a>');
+        const pop = '<b>🎥 ' + cam.zone + '</b><br/>' + cam.operator + (imgUrl ? '<br/><img referrerpolicy="no-referrer" class="cam-img" src="' + imgUrl + '" />' : '<br/><a href="https://511pa.com" target="_blank" style="color:#E11D48">Open 511PA Stream ↗</a>');
         L.circleMarker([g.y, g.x], { radius: 7, color: '#10B981', weight: 2, fillColor: '#E11D48', fillOpacity: 0.95 }).bindPopup(pop).addTo(state.cctvLayer);
       }
     });
@@ -564,7 +564,7 @@ function renderDepartures() {
   if (state.activeLayer === 'CCTV') {
     if (!state.cctvs.length) { feed.innerHTML = '<div class="empty">No public CCTV nodes mapped within 1.5km.<br/>Pan to Center City / highways and tap ♥ Scan This Area.</div>'; return; }
     feed.innerHTML = state.cctvs.map((c, i) =>
-      '<div class="card" style="flex-direction:column;align-items:stretch;" onclick="locatePin(' + c.lat + ',' + c.lon + ',' + i + ')"><div style="display:flex;justify-content:space-between;align-items:center;"><div class="card-left"><div class="route-top"><span class="badge" style="border-color:#10B981">CCTV</span><span class="headsign">' + c.zone + '</span></div><div id="addr_' + i + '" class="sub">' + c.operator + ' (' + c.lat.toFixed(4) + ', ' + c.lon.toFixed(4) + ')</div></div><a href="https://511pa.com" target="_blank" onclick="event.stopPropagation()" class="btn-ghost" style="text-decoration:none;color:#FFF;">511PA ↗</a></div>' + (c.img ? '<img class="cam-img" src="' + c.img + '" />' : '') + '</div>'
+      '<div class="card" style="flex-direction:column;align-items:stretch;" onclick="locatePin(' + c.lat + ',' + c.lon + ',' + i + ')"><div style="display:flex;justify-content:space-between;align-items:center;"><div class="card-left"><div class="route-top"><span class="badge" style="border-color:#10B981">CCTV</span><span class="headsign">' + c.zone + '</span></div><div id="addr_' + i + '" class="sub">' + c.operator + ' (' + c.lat.toFixed(4) + ', ' + c.lon.toFixed(4) + ')</div></div><a href="https://511pa.com" target="_blank" onclick="event.stopPropagation()" class="btn-ghost" style="text-decoration:none;color:#FFF;">511PA ↗</a></div>' + (c.img ? '<img referrerpolicy="no-referrer" class="cam-img" src="' + c.img + '" />' : '') + '</div>'
     ).join('');
     return;
   }
