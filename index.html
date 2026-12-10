@@ -402,7 +402,7 @@ async function fetchNearby() {
     });
 
     const stopPromises = topStops.map(s =>
-      fetch('https://api.transitous.org/api/v6/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=10')
+      fetch('https://api.transitous.org/api/v6/stoptimes?stopId=' + encodeURIComponent(s.id)
         .then(r => r.json())
         .then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
         .catch(() => [])
@@ -424,7 +424,7 @@ async function fetchLiveBuses() {
   const center = state.viewCenter || state.region;
   if (!center) return;
   try {
-    const septaUrl = 'https://www3.septa.org/api/TransitViewAll/index.php';
+    const septaUrl = 'https://www3.septa.org/api/TransitViewAll/index.php?t=' + Date.now();
     const res = await fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(septaUrl));
     const data = await res.json();
     const routes = data && data.routes && data.routes[0] ? data.routes[0] : {};
@@ -483,8 +483,9 @@ async function fetchSurveillance() {
       const a = f.attributes || {};
       const g = f.geometry || {};
       if (g.y && g.x) {
-        const imgUrl = a.URL || a.IMAGE_URL || a.SNAPSHOT_URL || '';
-        const cam = { lat: g.y, lon: g.x, operator: 'PennDOT / 511PA', zone: a.CAMERA_NAME || a.LOCATION || 'Highway Cam', mount: a.COUNTY || 'Live Feed', img: imgUrl };
+        const imgUrl = a.url || a.URL || a.image_url || a.IMAGE_URL || a.video_url || a.VIDEO_URL || a.snapshot_url || a.SNAPSHOT_URL || '';
+        const camName = a.location_desc || a.LOCATION_DESC || a.camera_name || a.CAMERA_NAME || a.location || a.LOCATION || 'Highway Cam';
+        const cam = { lat: g.y, lon: g.x, operator: 'PennDOT Live (5s refresh)', zone: camName, mount: a.COUNTY || a.county || 'Live Feed', img: imgUrl };
         state.cctvs.push(cam);
         const pop = '<b>🎥 ' + cam.zone + '</b><br/>' + cam.operator + (imgUrl ? '<br/><img class="cam-img" src="' + imgUrl + '" />' : '<br/><a href="https://511pa.com" target="_blank" style="color:#E11D48">Open 511PA Stream ↗</a>');
         L.circleMarker([g.y, g.x], { radius: 7, color: '#10B981', weight: 2, fillColor: '#E11D48', fillOpacity: 0.95 }).bindPopup(pop).addTo(state.cctvLayer);
