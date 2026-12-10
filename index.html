@@ -64,6 +64,7 @@
     .loc-btn:active { border-color: var(--crimson); }
     #map-wrap { position: relative; height: 40%; min-height: 210px; width: 100%; border-bottom: 1px solid var(--border); }
     #map { height: 100%; width: 100%; background: #0B0305; }
+    .leaflet-tile-pane { filter: invert(100%) hue-rotate(155deg) brightness(85%) contrast(115%); }
     .leaflet-control-attribution { display: none; }
     .route-float {
       position: absolute;
@@ -263,7 +264,7 @@
     function initMap(lat, lon) {
       if (!state.map) {
         state.map = L.map('map', { zoomControl: false }).setView([lat, lon], 15);
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(state.map);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(state.map);
         state.stopLayer = L.layerGroup().addTo(state.map);
       } else {
 state.map.setView([lat, lon], 15);
@@ -319,13 +320,13 @@ async function fetchNearby() {
   if (!state.region || state.mode !== 'DEPARTURES') return;
   document.getElementById('updatedTxt').textContent = 'Updating...';
   const { lat, lon } = state.region;
-  const delta = 0.006;
+  const delta = 0.012;
   const stopsUrl = API + '/map/stops?min=' + (lat - delta) + ',' + (lon - delta) + '&max=' + (lat + delta) + ',' + (lon + delta);
   try {
     const stopsRes = await fetch(stopsUrl);
     const stops = await stopsRes.json();
     state.stopLayer.clearLayers();
-    const topStops = (stops || []).slice(0, 6);
+    const topStops = (stops || []).slice(0, 12);
     topStops.forEach(s => {
       L.circleMarker([s.lat, s.lon], {
         radius: 6, color: '#FFF5F7', weight: 1.5, fillColor: '#E11D48', fillOpacity: 0.95
@@ -333,7 +334,7 @@ async function fetchNearby() {
     });
 
     const stopPromises = topStops.map(s =>
-      fetch(API + '/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=4')
+      fetch(API + '/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=10')
         .then(r => r.json())
         .then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
         .catch(() => [])
