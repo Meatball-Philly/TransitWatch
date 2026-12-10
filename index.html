@@ -314,7 +314,6 @@
       const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize: [24, 24], iconAnchor: [12, 22] });
       state.userMarker = L.marker([lat, lon], { icon: icon }).addTo(state.map);
     }
-
     function scanMapArea() {
       if (!state.map) return;
       const c = state.map.getCenter();
@@ -324,7 +323,21 @@
       fetchSurveillance();
       fetchLiveBuses();
     }
-
+    function centerOnSelf() {
+      if (!state.map || !state.region) return;
+      state.map.setView([state.region.lat, state.region.lon], 15);
+      state.viewCenter = { lat: state.region.lat, lon: state.region.lon };
+      document.getElementById('scanBtn').style.display = 'none';
+      fetchNearby();
+      fetchLiveBuses();
+      fetchSurveillance();
+    }
+    function toggleMapSize() {
+      const wrap = document.getElementById('map-wrap');
+      wrap.classList.toggle('expanded');
+      setTimeout(() => { if (state.map) state.map.invalidateSize(); }, 220);
+    }
+    
 function openLocModal() {
 document.getElementById('closeModalBtn').style.display = state.region ? 'block' : 'none';
 document.getElementById('locModal').classList.add('open');
@@ -389,7 +402,7 @@ async function fetchNearby() {
     });
 
     const stopPromises = topStops.map(s =>
-      fetch(API + '/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=10&time=' + encodeURIComponent(new Date().toISOString()))
+      fetch('https://api.transitous.org/api/v6/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=10')
         .then(r => r.json())
         .then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
         .catch(() => [])
@@ -411,7 +424,8 @@ async function fetchLiveBuses() {
   const center = state.viewCenter || state.region;
   if (!center) return;
   try {
-    const res = await fetch('https://www3.septa.org/api/TransitViewAll/index.php');
+    const septaUrl = 'https://www3.septa.org/api/TransitViewAll/index.php';
+    const res = await fetch('https://corsproxy.io/?' + encodeURIComponent(septaUrl));
     const data = await res.json();
     const routes = data && data.routes && data.routes[0] ? data.routes[0] : {};
     const nearby = [];
@@ -440,7 +454,7 @@ async function fetchLiveBuses() {
 async function fetchSurveillance() {
   const center = state.viewCenter || state.region;
   if (!center) return;
-  const gridKey = 'tw_surv_' + center.lat.toFixed(2) + '_' + center.lon.toFixed(2);
+  const gridKey = 'tw_surv_v2_' + center.lat.toFixed(2) + '_' + center.lon.toFixed(2);
   const cached = localStorage.getItem(gridKey);
   let elements = null;
   if (cached) {
@@ -460,18 +474,39 @@ async function fetchSurveillance() {
   state.cctvs = [];
   state.alprLayer.clearLayers();
   state.cctvLayer.clearLayers();
+
+  try {
+    const paUrl = 'https://gis.penndot.gov/arcgis/rest/services/511PA/TrafficCameras/MapServer/0/query?where=1%3D1&geometry=' + (center.lon - 0.03) + ',' + (center.lat - 0.03) + ',' + (center.lon + 0.03) + ',' + (center.lat + 0.03) + '&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&outFields=*&f=json';
+    const paRes = await fetch(paUrl);
+    const paData = await paRes.json();
+    (paData.features || []).forEach(f => {
+      const a = f.attributes || {};
+      const g = f.geometry || {};
+      if (g.y && g.x) {
+        const imgUrl = a.URL || a.IMAGE_URL || a.SNAPSHOT_URL || '';
+        const cam = { lat: g.y, lon: g.x, operator: 'PennDOT / 511PA', zone: a.CAMERA_NAME || a.LOCATION || 'Highway Cam', mount: a.COUNTY || 'Live Feed', img: imgUrl };
+        state.cctvs.push(cam);
+        const pop = '<b>🎥 ' + cam.zone + '</b><br/>' + cam.operator + (imgUrl ? '<br/><img class="cam-img" src="' + imgUrl + '" />' : '<br/><a href="https://511pa.com" target="_blank" style="color:#E11D48">Open 511PA Stream ↗</a>');
+        L.circleMarker([g.y, g.x], { radius: 7, color: '#10B981', weight: 2, fillColor: '#E11D48', fillOpacity: 0.95 }).bindPopup(pop).addTo(state.cctvLayer);
+      }
+    });
+  } catch (_) {}
+
   elements.forEach(n => {
     const tags = n.tags || {};
     const isAlpr = tags['surveillance:type'] === 'ALPR' || (tags.operator && /flock/i.test(tags.operator));
-    const item = { lat: n.lat, lon: n.lon, operator: tags.operator || 'Unknown operator', zone: tags['surveillance:zone'] || 'Street', direction: tags['camera:direction'] || '' };
+    const op = tags.operator || tags['surveillance:operator'] || tags.brand || tags.manufacturer || tags.name || 'Unlisted Operator';
+    const detail = tags.description || tags.note || tags['camera:mount'] || tags['surveillance:zone'] || 'Street Pole';
+    const dir = tags['camera:direction'] ? ' • Facing ' + tags['camera:direction'] : '';
+    const item = { lat: n.lat, lon: n.lon, operator: op, zone: detail, mount: dir, img: '' };
     if (isAlpr) {
       state.alprs.push(item);
       L.circleMarker([n.lat, n.lon], { radius: 7, color: '#F59E0B', weight: 2, fillColor: '#0F0507', fillOpacity: 0.95 })
-        .bindPopup('<b>📷 ALPR Camera</b><br/>Operator: ' + item.operator).addTo(state.alprLayer);
+        .bindPopup('<b>📷 ALPR Reader</b><br/>Operator: ' + op + '<br/>Mount: ' + detail + dir).addTo(state.alprLayer);
     } else {
       state.cctvs.push(item);
       L.circleMarker([n.lat, n.lon], { radius: 6, color: '#10B981', weight: 2, fillColor: '#0F0507', fillOpacity: 0.95 })
-        .bindPopup('<b>🎥 CCTV Camera</b><br/>Zone: ' + item.zone).addTo(state.cctvLayer);
+        .bindPopup('<b>🎥 Street CCTV</b><br/>' + op + ' (' + detail + ')<br/><a href="https://511pa.com" target="_blank" style="color:#E11D48">Check 511PA Live Cams ↗</a>').addTo(state.cctvLayer);
     }
   });
   renderAgencyChips();
@@ -496,6 +531,18 @@ function setLayer(id) {
   renderDepartures();
 }
 
+async function locatePin(lat, lon, idx) {
+  state.map.setView([lat, lon], 17);
+  const el = document.getElementById('addr_' + idx);
+  if (el && el.textContent.indexOf('•') === -1) {
+    try {
+      const r = await fetch(API + '/reverse-geocode?place=' + lat + ',' + lon);
+      const d = await r.json();
+      if (d && d[0] && d[0].name) el.textContent += ' • ' + d[0].name;
+    } catch (_) {}
+  }
+}
+
 function renderDepartures() {
   if (state.mode !== 'DEPARTURES') return;
   const feed = document.getElementById('feed');
@@ -508,15 +555,15 @@ function renderDepartures() {
   }
   if (state.activeLayer === 'ALPR') {
     if (!state.alprs.length) { feed.innerHTML = '<div class="empty">No crowdsourced ALPRs mapped within 1.5km.<br/>Pan to major corridors and tap ♥ Scan This Area.</div>'; return; }
-    feed.innerHTML = state.alprs.map(a =>
-      '<div class="card" onclick="state.map.setView([' + a.lat + ',' + a.lon + '],17)"><div class="card-left"><div class="route-top"><span class="badge" style="border-color:#F59E0B">ALPR</span><span class="headsign">' + a.operator + '</span></div><div class="sub">' + a.lat.toFixed(4) + ', ' + a.lon.toFixed(4) + (a.direction ? ' • Facing ' + a.direction : '') + '</div></div><div class="eta-box"><div class="eta-sub late">LPR</div></div></div>'
+    feed.innerHTML = state.alprs.map((a, i) =>
+      '<div class="card" onclick="locatePin(' + a.lat + ',' + a.lon + ',' + i + ')"><div class="card-left"><div class="route-top"><span class="badge" style="border-color:#F59E0B">ALPR</span><span class="headsign">' + a.operator + '</span></div><div id="addr_' + i + '" class="sub">' + a.zone + a.mount + ' (' + a.lat.toFixed(4) + ', ' + a.lon.toFixed(4) + ')</div></div><div class="eta-box"><div class="eta-sub late">TAP MAP</div></div></div>'
     ).join('');
     return;
   }
   if (state.activeLayer === 'CCTV') {
     if (!state.cctvs.length) { feed.innerHTML = '<div class="empty">No public CCTV nodes mapped within 1.5km.<br/>Pan to Center City / highways and tap ♥ Scan This Area.</div>'; return; }
-    feed.innerHTML = state.cctvs.map(c =>
-      '<div class="card" onclick="state.map.setView([' + c.lat + ',' + c.lon + '],17)"><div class="card-left"><div class="route-top"><span class="badge" style="border-color:#10B981">CCTV</span><span class="headsign">' + c.zone + ' Camera</span></div><div class="sub">' + c.operator + ' • ' + c.lat.toFixed(4) + ', ' + c.lon.toFixed(4) + '</div></div><div class="eta-box"><div class="eta-sub">CAM</div></div></div>'
+    feed.innerHTML = state.cctvs.map((c, i) =>
+      '<div class="card" style="flex-direction:column;align-items:stretch;" onclick="locatePin(' + c.lat + ',' + c.lon + ',' + i + ')"><div style="display:flex;justify-content:space-between;align-items:center;"><div class="card-left"><div class="route-top"><span class="badge" style="border-color:#10B981">CCTV</span><span class="headsign">' + c.zone + '</span></div><div id="addr_' + i + '" class="sub">' + c.operator + ' (' + c.lat.toFixed(4) + ', ' + c.lon.toFixed(4) + ')</div></div><a href="https://511pa.com" target="_blank" onclick="event.stopPropagation()" class="btn-ghost" style="text-decoration:none;color:#FFF;">511PA ↗</a></div>' + (c.img ? '<img class="cam-img" src="' + c.img + '" />' : '') + '</div>'
     ).join('');
     return;
   }
@@ -535,6 +582,7 @@ function renderDepartures() {
     return '<div class="card"><div class="card-left"><div class="route-top"><span class="badge">' + (d.routeShortName || d.mode) + '</span><span class="headsign">' + (d.headsign || d.agencyName) + '</span></div><div class="sub">' + d.stopName + ' • ' + (d.agencyName || '') + '</div></div><div class="eta-box"><div class="eta-min">' + (mins === 0 ? 'Now' : mins + 'm') + '</div><div class="eta-sub ' + (delayMin > 0 ? 'late' : '') + '">' + statusText + '</div></div></div>';
   }).join('');
 }
+
 async function planTrip() {
   const destText = document.getElementById('destInput').value.trim();
   if (!destText || !state.region) return;
