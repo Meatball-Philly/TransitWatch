@@ -11,6 +11,6 @@ const CONFIG = {
     'https://api.allorigins.win/raw?url=',
     'https://codetabs.com/v1/proxy?quest='
   ],
-  MAP_TILES: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+  MAP_TILES: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   BIKE_TILES: 'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png'
 };
