@@ -425,7 +425,7 @@ async function fetchLiveBuses() {
   if (!center) return;
   try {
     const septaUrl = 'https://www3.septa.org/api/TransitViewAll/index.php';
-    const res = await fetch('https://corsproxy.io/?' + encodeURIComponent(septaUrl));
+    const res = await fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(septaUrl));
     const data = await res.json();
     const routes = data && data.routes && data.routes[0] ? data.routes[0] : {};
     const nearby = [];
@@ -476,7 +476,7 @@ async function fetchSurveillance() {
   state.cctvLayer.clearLayers();
 
   try {
-    const paUrl = 'https://gis.penndot.gov/arcgis/rest/services/511PA/TrafficCameras/MapServer/0/query?where=1%3D1&geometry=' + (center.lon - 0.03) + ',' + (center.lat - 0.03) + ',' + (center.lon + 0.03) + ',' + (center.lat + 0.03) + '&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&outFields=*&f=json';
+    const paUrl = 'https://gis.penndot.gov/arcgis/rest/services/paprojects/paprojects/MapServer/14/query?where=1%3D1&geometry=' + (center.lon - 0.03) + ',' + (center.lat - 0.03) + ',' + (center.lon + 0.03) + ',' + (center.lat + 0.03) + '&geometryType=esriGeometryEnvelope&inSR=4326&outSR=4326&outFields=*&f=json';
     const paRes = await fetch(paUrl);
     const paData = await paRes.json();
     (paData.features || []).forEach(f => {
