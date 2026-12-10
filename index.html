@@ -334,7 +334,7 @@ async function fetchNearby() {
     });
 
     const stopPromises = topStops.map(s =>
-      fetch(API + '/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=10')
+      fetch(API + '/stoptimes?stopId=' + encodeURIComponent(s.id) + '&n=10&time=' + encodeURIComponent(new Date().toISOString()))
         .then(r => r.json())
         .then(d => (d.stopTimes || []).map(st => ({ ...st, stopName: s.name })))
         .catch(() => [])
