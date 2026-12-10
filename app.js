@@ -30,7 +30,7 @@ function initMap(lat, lon) {
     state.map.setView([lat, lon], 15);
   }
   if (state.userMarker) state.userMarker.remove();
-  const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize:, iconAnchor: [12, 22] });
+  const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize: [24, 24], iconAnchor: [12, 22] });
   state.userMarker = L.marker([lat, lon], { icon: icon }).addTo(state.map);
 }
 
@@ -162,7 +162,7 @@ async function fetchLiveBuses() {
     state.buses = nearby;
     state.busLayer.clearLayers();
     nearby.forEach(b => {
-      const bIcon = L.divIcon({ className: 'bus-dot', html: b.route, iconSize:, iconAnchor: [13, 13] });
+      const bIcon = L.divIcon({ className: 'bus-dot', html: b.route, iconSize: [26, 26], iconAnchor: [13, 13] });
       L.marker([b.lat, b.lon], { icon: bIcon })
         .bindPopup('<b>Route ' + b.route + '</b><br/>To: ' + b.dest + '<br/>Updated ' + b.offset + 's ago')
         .addTo(state.busLayer);
@@ -233,32 +233,32 @@ async function planTrip() {
     const to = geo[0];
 const planUrl = API_V1 + '/plan?fromPlace=' + state.region.lat + ',' + state.region.lon + '&toPlace=' + to.lat + ',' + to.lon;
 const planRes = await fetch(planUrl);
-const plan = await planRes.json();
-const itins = plan.itineraries || [];
-if (!itins.length) {
-feed.innerHTML = 'No transit routes found to ' + to.name + '.';
-return;
-}
-feed.innerHTML = itins.slice(0, 6).map(it => {
-const mins = Math.round(it.duration / 60);
-const start = new Date(it.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const end = new Date(it.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const legsHtml = it.legs.map(l =>
-l.mode === 'WALK'
-? 'Walk ' + Math.max(1, Math.round(l.duration / 60)) + 'm'
-: '' + (l.routeShortName || l.mode) + ''
-).join('→');
-return '' +
-'' +
-'' + mins + ' min' +
-'' + start + ' – ' + end + '' +
-'' +
-'' + legsHtml + '' +
-'';
-}).join('');
-} catch (e) {
-feed.innerHTML = 'Error fetching route. Check connection and try again.';
-}
+    const plan = await planRes.json();
+    const itins = plan.itineraries || [];
+    if (!itins.length) {
+      feed.innerHTML = '<div class="empty">No transit routes found to ' + to.name + '.</div>';
+      return;
+    }
+    feed.innerHTML = itins.slice(0, 6).map(it => {
+      const mins = Math.round(it.duration / 60);
+      const start = new Date(it.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const end = new Date(it.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const legsHtml = it.legs.map(l =>
+        l.mode === 'WALK'
+          ? '<span class="leg-pill">Walk ' + Math.max(1, Math.round(l.duration / 60)) + 'm</span>'
+          : '<span class="badge">' + (l.routeShortName || l.mode) + '</span>'
+      ).join('→');
+      return '<div class="card itin-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+          '<span style="font-weight:800;font-size:16px;color:var(--crimson);">' + mins + ' min</span>' +
+          '<span class="sub">' + start + ' – ' + end + '</span>' +
+        '</div>' +
+        '<div class="legs">' + legsHtml + '</div>' +
+      '</div>';
+    }).join('');
+  } catch (e) {
+    feed.innerHTML = '<div class="empty">Error fetching route. Check connection and try again.</div>';
+  }
 }
 function clearTrip() {
 state.mode = 'DEPARTURES';
