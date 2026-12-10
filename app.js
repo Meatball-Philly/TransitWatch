@@ -33,7 +33,7 @@ function initMap(lat, lon) {
     state.map.setView([lat, lon], 15);
   }
   if (state.userMarker) state.userMarker.remove();
-  const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize:, iconAnchor: [12, 22] });
+  const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize: [24, 24], iconAnchor: [12, 22] });
   state.userMarker = L.marker([lat, lon], { icon: icon }).addTo(state.map);
 }
 
@@ -247,7 +247,7 @@ async function fetchLiveVehicles() {
     const vIcon = L.divIcon({
       className: 'veh-dot ' + v.css,
       html: v.badge,
-      iconSize:,
+      iconSize: [28, 28],
       iconAnchor: [14, 14]
     });
     L.marker([v.lat, v.lon], { icon: vIcon })
