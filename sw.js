@@ -1,7 +1,10 @@
-const CACHE_NAME = 'transitwatch-v1';
+const CACHE_NAME = 'transitwatch-v2';
 const STATIC_ASSETS = [
   './',
   './index.html',
+  './style.css',
+  './config.js',
+  './app.js',
   './manifest.json'
 ];
 
@@ -22,7 +25,16 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.url.includes('transitous.org') || event.request.url.includes('https://cartocdn.com')) {
+  const url = event.request.url;
+  if (
+    url.includes('transitous.org') ||
+    url.includes('septa.org') ||
+    url.includes('allorigins.win') ||
+    url.includes('codetabs.com') ||
+    url.includes('overpass-api.de') ||
+    url.includes('penndot.gov') ||
+    url.includes('openstreetmap.org')
+  ) {
     return;
   }
   event.respondWith(
