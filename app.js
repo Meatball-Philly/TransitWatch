@@ -1,17 +1,20 @@
 const API_V1 = CONFIG.TRANSITOUS.replace('/v6', '/v1');
+const TROLLEY_ROUTES = new Set(['10', '11', '13', '15', '34', '36', '101', '102', 'G']);
 
 let state = {
   region: null,
   viewCenter: null,
   departures: [],
-  buses: [],
+  vehicles: [],
   alerts: [],
   activeLayer: 'TRANSIT',
   mode: 'DEPARTURES',
+  bikeMode: false,
   map: null,
+  tileLayer: null,
   userMarker: null,
   stopLayer: null,
-  busLayer: null
+  vehLayer: null
 };
 
 const heartPinSvg = '<svg class="heart-pin" viewBox="0 0 24 24"><path fill="#E11D48" stroke="#FFF5F7" stroke-width="1.5" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
@@ -20,9 +23,9 @@ function initMap(lat, lon) {
   state.viewCenter = { lat: lat, lon: lon };
   if (!state.map) {
     state.map = L.map('map', { zoomControl: false }).setView([lat, lon], 15);
-    L.tileLayer(CONFIG.MAP_TILES, { maxZoom: 19 }).addTo(state.map);
+    state.tileLayer = L.tileLayer(CONFIG.MAP_TILES, { maxZoom: 19 }).addTo(state.map);
     state.stopLayer = L.layerGroup().addTo(state.map);
-    state.busLayer = L.layerGroup().addTo(state.map);
+    state.vehLayer = L.layerGroup().addTo(state.map);
     state.map.on('moveend', function() {
       document.getElementById('scanBtn').style.display = 'block';
     });
@@ -30,8 +33,16 @@ function initMap(lat, lon) {
     state.map.setView([lat, lon], 15);
   }
   if (state.userMarker) state.userMarker.remove();
-  const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize: [24, 24], iconAnchor: [12, 22] });
+  const icon = L.divIcon({ html: heartPinSvg, className: '', iconSize:, iconAnchor: [12, 22] });
   state.userMarker = L.marker([lat, lon], { icon: icon }).addTo(state.map);
+}
+
+function toggleBikeLayer() {
+  if (!state.map || !state.tileLayer) return;
+  state.bikeMode = !state.bikeMode;
+  const btn = document.getElementById('bikeBtn');
+  btn.classList.toggle('active', state.bikeMode);
+  state.tileLayer.setUrl(state.bikeMode ? CONFIG.BIKE_TILES : CONFIG.MAP_TILES);
 }
 
 function scanMapArea() {
@@ -40,7 +51,7 @@ function scanMapArea() {
   state.viewCenter = { lat: c.lat, lon: c.lng };
   document.getElementById('scanBtn').style.display = 'none';
   fetchNearby();
-  fetchLiveBuses();
+  fetchLiveVehicles();
 }
 
 function centerOnSelf() {
@@ -49,7 +60,7 @@ function centerOnSelf() {
   state.viewCenter = { lat: state.region.lat, lon: state.region.lon };
   document.getElementById('scanBtn').style.display = 'none';
   fetchNearby();
-  fetchLiveBuses();
+  fetchLiveVehicles();
 }
 
 function toggleMapSize() {
@@ -72,7 +83,7 @@ function saveRegion(lat, lon, name) {
   closeLocModal();
   initMap(lat, lon);
   fetchNearby();
-  fetchLiveBuses();
+  fetchLiveVehicles();
 }
 
 function useGPS() {
@@ -103,6 +114,16 @@ async function searchRegion() {
   } else {
     alert('Location not found. Try a larger city or station name.');
   }
+}
+
+async function fetchWithProxy(targetUrl) {
+  for (let i = 0; i < CONFIG.PROXIES.length; i++) {
+    try {
+      const res = await fetch(CONFIG.PROXIES[i] + encodeURIComponent(targetUrl));
+      if (res.ok) return await res.json();
+    } catch (_) {}
+  }
+  throw new Error('All proxies failed');
 }
 
 async function fetchNearby() {
@@ -142,40 +163,106 @@ async function fetchNearby() {
   }
 }
 
-async function fetchLiveBuses() {
+async function fetchLiveVehicles() {
   const center = state.viewCenter || state.region;
   if (!center) return;
-  try {
-    const res = await fetch(CONFIG.PROXIES[0] + encodeURIComponent(CONFIG.SEPTA_BUSES));
-    const data = await res.json();
-    const routes = data && data.routes && data.routes[0] ? data.routes[0] : {};
-    const nearby = [];
+  const nearby = [];
+
+  const [busData, railData, amtrakData] = await Promise.allSettled([
+    fetchWithProxy(CONFIG.SEPTA_BUSES),
+    fetchWithProxy(CONFIG.SEPTA_TRAINS),
+    fetch(CONFIG.AMTRAK_TRAINS).then(r => r.json())
+  ]);
+
+  if (busData.status === 'fulfilled' && busData.value && busData.value.routes) {
+    const routes = busData.value.routes[0] || {};
     Object.keys(routes).forEach(route => {
       (routes[route] || []).forEach(v => {
         const vLat = parseFloat(v.lat);
         const vLon = parseFloat(v.lng);
         if (Math.abs(vLat - center.lat) < 0.025 && Math.abs(vLon - center.lon) < 0.025) {
-          nearby.push({ route: route, lat: vLat, lon: vLon, dest: v.destination || route, offset: v.Offset_sec || 0, block: v.BlockID || '' });
+          const isTrolley = TROLLEY_ROUTES.has(String(route));
+          nearby.push({
+            kind: isTrolley ? 'Trolley' : 'Bus',
+            css: isTrolley ? 'veh-trolley' : 'veh-bus',
+            badge: String(route),
+            route: String(route),
+            lat: vLat,
+            lon: vLon,
+            dest: v.destination || route,
+            status: (v.Offset_sec || 0) + 's ago',
+            sub: (isTrolley ? 'SEPTA Trolley' : 'SEPTA Bus') + ' • Block ' + (v.BlockID || '')
+          });
         }
       });
     });
-    state.buses = nearby;
-    state.busLayer.clearLayers();
-    nearby.forEach(b => {
-      const bIcon = L.divIcon({ className: 'bus-dot', html: b.route, iconSize: [26, 26], iconAnchor: [13, 13] });
-      L.marker([b.lat, b.lon], { icon: bIcon })
-        .bindPopup('<b>Route ' + b.route + '</b><br/>To: ' + b.dest + '<br/>Updated ' + b.offset + 's ago')
-        .addTo(state.busLayer);
+  }
+
+  if (railData.status === 'fulfilled' && Array.isArray(railData.value)) {
+    railData.value.forEach(t => {
+      const tLat = parseFloat(t.lat);
+      const tLon = parseFloat(t.lon);
+      if (Math.abs(tLat - center.lat) < 0.045 && Math.abs(tLon - center.lon) < 0.045) {
+        const late = parseInt(t.late || 0, 10);
+        nearby.push({
+          kind: 'Regional Rail',
+          css: 'veh-rail',
+          badge: 'RR',
+          route: t.line || 'Regional Rail',
+          lat: tLat,
+          lon: tLon,
+          dest: (t.line || '') + ' → ' + (t.dest || ''),
+          status: late > 0 ? '+' + late + 'm late' : 'On time',
+          sub: 'Train #' + (t.trainno || '') + ' • Next: ' + (t.nextstop || '')
+        });
+      }
     });
-    renderAgencyChips();
-    if (state.activeLayer === 'BUSES') renderDepartures();
-  } catch (_) {}
+  }
+
+  if (amtrakData.status === 'fulfilled' && amtrakData.value) {
+    Object.keys(amtrakData.value).forEach(num => {
+      (amtrakData.value[num] || []).forEach(a => {
+        const aLat = parseFloat(a.lat);
+        const aLon = parseFloat(a.lon);
+        if (Math.abs(aLat - center.lat) < 0.06 && Math.abs(aLon - center.lon) < 0.06) {
+          nearby.push({
+            kind: 'Amtrak',
+            css: 'veh-amtrak',
+            badge: 'AMK',
+            route: a.routeName || 'Amtrak #' + num,
+            lat: aLat,
+            lon: aLon,
+            dest: (a.routeName || 'Amtrak') + ' → ' + (a.destName || ''),
+            status: a.trainTimely || 'Live',
+            sub: 'Amtrak #' + num + ' • ' + Math.round(a.velocity || 0) + ' mph'
+          });
+        }
+      });
+    });
+  }
+
+  state.vehicles = nearby;
+  state.vehLayer.clearLayers();
+  nearby.forEach(v => {
+    const vIcon = L.divIcon({
+      className: 'veh-dot ' + v.css,
+      html: v.badge,
+      iconSize:,
+      iconAnchor: [14, 14]
+    });
+    L.marker([v.lat, v.lon], { icon: vIcon })
+      .bindPopup('<b>' + v.kind + ' ' + v.route + '</b><br/>' + v.dest + '<br/>' + v.sub + ' (' + v.status + ')')
+      .addTo(state.vehLayer);
+  });
+
+  renderAgencyChips();
+  if (state.activeLayer === 'VEHICLES') renderDepartures();
 }
 
 function renderAgencyChips() {
   const tabs = [
     { id: 'TRANSIT', label: '♥ Departures (' + state.departures.length + ')' },
-    { id: 'BUSES', label: '🚌 Live Buses (' + state.buses.length + ')' }
+    { id: 'VEHICLES', label: '● Live Vehicles (' + state.vehicles.length + ')' }
   ];
   document.getElementById('agencyChips').innerHTML = tabs.map(t =>
     '<button class="chip ' + (state.activeLayer === t.id ? 'active' : '') + '" onclick="setLayer(\'' + t.id + '\')">' + t.label + '</button>'
@@ -189,76 +276,77 @@ function setLayer(id) {
 }
 
 function renderDepartures() {
-  if (state.mode !== 'DEPARTURES') return;
-  const feed = document.getElementById('feed');
-  if (state.activeLayer === 'BUSES') {
-    if (!state.buses.length) { feed.innerHTML = '<div class="empty">No live SEPTA vehicles in this map view.<br/>Pan the map and tap ♥ Scan This Area.</div>'; return; }
-    feed.innerHTML = state.buses.map(b =>
-      '<div class="card" onclick="state.map.setView([' + b.lat + ',' + b.lon + '],17)"><div class="card-left"><div class="route-top"><span class="badge">Route ' + b.route + '</span><span class="headsign">' + b.dest + '</span></div><div class="sub">Live GPS • Block ' + b.block + '</div></div><div class="eta-box"><div class="eta-min">LIVE</div><div class="eta-sub">' + b.offset + 's ago</div></div></div>'
-    ).join('');
-    return;
-  }
-  const list = state.departures;
-  if (!list.length) {
-    feed.innerHTML = '<div class="empty">No live departures found nearby.<br/>Try panning the map and tapping ♥ Scan This Area.</div>';
-    return;
-  }
-  const now = Date.now();
-  feed.innerHTML = list.slice(0, 25).map(d => {
-    const depTime = new Date(d.place.departure).getTime();
-    const schedTime = new Date(d.place.scheduledDeparture || d.place.departure).getTime();
-    const mins = Math.max(0, Math.round((depTime - now) / 60000));
-    const delayMin = Math.round((depTime - schedTime) / 60000);
-    const statusText = d.realTime ? (delayMin > 0 ? '+' + delayMin + 'm late' : 'On time') : 'Scheduled';
-    return '<div class="card"><div class="card-left"><div class="route-top"><span class="badge">' + (d.routeShortName || d.mode) + '</span><span class="headsign">' + (d.headsign || d.agencyName) + '</span></div><div class="sub">' + d.stopName + ' • ' + (d.agencyName || '') + '</div></div><div class="eta-box"><div class="eta-min">' + (mins === 0 ? 'Now' : mins + 'm') + '</div><div class="eta-sub ' + (delayMin > 0 ? 'late' : '') + '">' + statusText + '</div></div></div>';
-  }).join('');
+if (state.mode !== 'DEPARTURES') return;
+const feed = document.getElementById('feed');
+if (state.activeLayer === 'VEHICLES') {
+if (!state.vehicles.length) {
+feed.innerHTML = 'No live buses, trolleys, or trains in this view.Pan the map and tap ♥ Scan This Area.';
+return;
 }
-
+feed.innerHTML = state.vehicles.map(v =>
+'' + v.kind + ' ' + v.route + '' + v.dest + '' + v.sub + 'LIVE' + v.status + ''
+).join('');
+return;
+}
+const list = state.departures;
+if (!list.length) {
+feed.innerHTML = 'No live departures found nearby.Try panning the map and tapping ♥ Scan This Area.';
+return;
+}
+const now = Date.now();
+feed.innerHTML = list.slice(0, 25).map(d => {
+const depTime = new Date(d.place.departure).getTime();
+const schedTime = new Date(d.place.scheduledDeparture || d.place.departure).getTime();
+const mins = Math.max(0, Math.round((depTime - now) / 60000));
+const delayMin = Math.round((depTime - schedTime) / 60000);
+const statusText = d.realTime ? (delayMin > 0 ? '+' + delayMin + 'm late' : 'On time') : 'Scheduled';
+return '' + (d.routeShortName || d.mode) + '' + (d.headsign || d.agencyName) + '' + d.stopName + ' • ' + (d.agencyName || '') + '' + (mins === 0 ? 'Now' : mins + 'm') + '' + statusText + '';
+}).join('');
+}
 async function planTrip() {
-  const destText = document.getElementById('destInput').value.trim();
-  if (!destText || !state.region) return;
-  state.mode = 'ROUTE';
-  document.getElementById('clearRouteBtn').style.display = 'block';
-  document.getElementById('agencyChips').innerHTML = '<span class="chip active">♥ Best Routes</span>';
-  const feed = document.getElementById('feed');
-  feed.innerHTML = '<div class="empty">Calculating live transit routes...</div>';
-
-  try {
-    const geoRes = await fetch(API_V1 + '/geocode?text=' + encodeURIComponent(destText) + '&place=' + state.region.lat + ',' + state.region.lon);
-    const geo = await geoRes.json();
-    if (!geo || !geo.length) {
-      feed.innerHTML = '<div class="empty">Destination not found. Try adding city or station name.</div>';
-      return;
-    }
-    const to = geo[0];
+const destText = document.getElementById('destInput').value.trim();
+if (!destText || !state.region) return;
+state.mode = 'ROUTE';
+document.getElementById('clearRouteBtn').style.display = 'block';
+document.getElementById('agencyChips').innerHTML = '♥ Best Routes';
+const feed = document.getElementById('feed');
+feed.innerHTML = 'Calculating live transit routes...';
+try {
+const geoRes = await fetch(API_V1 + '/geocode?text=' + encodeURIComponent(destText) + '&place=' + state.region.lat + ',' + state.region.lon);
+const geo = await geoRes.json();
+if (!geo || !geo.length) {
+feed.innerHTML = 'Destination not found. Try adding city or station name.';
+return;
+}
+const to = geo[0];
 const planUrl = API_V1 + '/plan?fromPlace=' + state.region.lat + ',' + state.region.lon + '&toPlace=' + to.lat + ',' + to.lon;
 const planRes = await fetch(planUrl);
-    const plan = await planRes.json();
-    const itins = plan.itineraries || [];
-    if (!itins.length) {
-      feed.innerHTML = '<div class="empty">No transit routes found to ' + to.name + '.</div>';
-      return;
-    }
-    feed.innerHTML = itins.slice(0, 6).map(it => {
-      const mins = Math.round(it.duration / 60);
-      const start = new Date(it.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      const end = new Date(it.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      const legsHtml = it.legs.map(l =>
-        l.mode === 'WALK'
-          ? '<span class="leg-pill">Walk ' + Math.max(1, Math.round(l.duration / 60)) + 'm</span>'
-          : '<span class="badge">' + (l.routeShortName || l.mode) + '</span>'
-      ).join('→');
-      return '<div class="card itin-card">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-          '<span style="font-weight:800;font-size:16px;color:var(--crimson);">' + mins + ' min</span>' +
-          '<span class="sub">' + start + ' – ' + end + '</span>' +
-        '</div>' +
-        '<div class="legs">' + legsHtml + '</div>' +
-      '</div>';
-    }).join('');
-  } catch (e) {
-    feed.innerHTML = '<div class="empty">Error fetching route. Check connection and try again.</div>';
-  }
+const plan = await planRes.json();
+const itins = plan.itineraries || [];
+if (!itins.length) {
+feed.innerHTML = 'No transit routes found to ' + to.name + '.';
+return;
+}
+feed.innerHTML = itins.slice(0, 6).map(it => {
+const mins = Math.round(it.duration / 60);
+const start = new Date(it.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const end = new Date(it.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const legsHtml = it.legs.map(l =>
+l.mode === 'WALK'
+? 'Walk ' + Math.max(1, Math.round(l.duration / 60)) + 'm'
+: '' + (l.routeShortName || l.mode) + ''
+).join('→');
+return '' +
+'' +
+'' + mins + ' min' +
+'' + start + ' – ' + end + '' +
+'' +
+'' + legsHtml + '' +
+'';
+}).join('');
+} catch (e) {
+feed.innerHTML = 'Error fetching route. Check connection and try again.';
+}
 }
 function clearTrip() {
 state.mode = 'DEPARTURES';
@@ -274,6 +362,7 @@ navigator.serviceWorker.register('./sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => {
 if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
 fetchNearby();
+fetchLiveVehicles();
 }
 });
 (function boot() {
@@ -289,14 +378,14 @@ renderAgencyChips();
 renderDepartures();
 }
 fetchNearby();
-fetchLiveBuses();
+fetchLiveVehicles();
 } else {
 openLocModal();
 }
 setInterval(() => {
 if (document.visibilityState === 'visible' && state.region && state.mode === 'DEPARTURES') {
 fetchNearby();
-fetchLiveBuses();
+fetchLiveVehicles();
 }
 }, 20000);
 })();
