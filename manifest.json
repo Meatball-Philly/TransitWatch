@@ -1,0 +1,19 @@
+{
+  "name": "TransitWatch",
+  "short_name": "TransitWatch",
+  "description": "Real-time multi-agency transit departures and routing",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F0507",
+  "theme_color": "#E11D48",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://w3.org' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230F0507'/%3E%3Cpath fill='%23E11D48' d='M256 448l-30.16-27.45C118.71 323.42 48 259.35 48 180.75 48 116.68 98.33 66.35 162.4 66.35c36.19 0 70.93 16.85 93.6 43.46 22.67-26.61 57.41-43.46 93.6-43.46 64.07 0 114.4 50.33 114.4 114.4 0 78.6-70.71 142.67-177.84 240.01L256 448z'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
